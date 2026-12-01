@@ -32,12 +32,6 @@ class DocumentsViewModel(app: Application) : AndroidViewModel(app) {
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
-
-    fun clearMessage() { _message.value = null }
-
-    /** Copia el archivo elegido al almacenamiento interno de la app (funciona sin internet). */
     fun upload(uri: Uri, title: String, onDone: () -> Unit) {
         val uid = Session.userId.value ?: return
         viewModelScope.launch {
@@ -61,10 +55,10 @@ class DocumentsViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 dao.insert(doc)
-                _message.value = "Documento guardado"
+                Snack.show("Documento guardado")
                 onDone()
             } catch (e: Exception) {
-                _message.value = "No se pudo guardar el archivo"
+                Snack.show("No se pudo guardar el archivo")
             } finally {
                 _saving.value = false
             }
@@ -75,7 +69,7 @@ class DocumentsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { File(doc.path).delete() }
             dao.delete(doc)
-            _message.value = "Documento eliminado"
+            Snack.show("Documento eliminado")
         }
     }
 }

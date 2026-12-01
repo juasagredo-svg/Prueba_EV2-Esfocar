@@ -4,49 +4,86 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cl.duoc.esfocar.data.AppDatabase
-import cl.duoc.esfocar.data.Crypto
 import cl.duoc.esfocar.data.Session
+import cl.duoc.esfocar.data.SyncService
 import cl.duoc.esfocar.data.UserEntity
+import cl.duoc.esfocar.domain.AccountRules
+import cl.duoc.esfocar.domain.Crypto
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AuthViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = AppDatabase.get(app).userDao()
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    val currentUser: StateFlow<UserEntity?> = Session.userId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else dao.observeById(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     fun clearError() { _error.value = null }
 
     fun logout() = Session.logout()
 
-    fun register(name: String, email: String, password: String) {
+    fun register(name: String, email: String, password: String, role: String) {
+        if (_busy.value) return
+        val roleError = AccountRules.selfRegisterError(role)
+        if (roleError != null) {
+            _error.value = roleError
+            return
+        }
         viewModelScope.launch {
-            val e = email.trim().lowercase()
-            if (dao.findByEmail(e) != null) {
-                _error.value = "Ese correo ya está registrado"
-                return@launch
+            _busy.value = true
+            try {
+                val mail = email.trim().lowercase()
+                if (dao.findByEmail(mail) != null) {
+                    _error.value = "Ese correo ya está registrado"
+                    return@launch
+                }
+                val salt = Crypto.newSalt()
+                val id = dao.insert(
+                    UserEntity(
+                        name = name.trim(), email = mail,
+                        passwordHash = Crypto.hash(password, salt), salt = salt, role = role
+                    )
+                )
+                _error.value = null
+                Session.login(id, name.trim(), role)
+                launch { SyncService.syncAll(getApplication()) }
+            } catch (e: Exception) {
+                _error.value = "No se pudo crear la cuenta"
+            } finally {
+                _busy.value = false
             }
-            val salt = Crypto.newSalt()
-            val id = dao.insert(
-                UserEntity(name = name.trim(), email = e,
-                    passwordHash = Crypto.hash(password, salt), salt = salt)
-            )
-            _error.value = null
-            Session.login(id, name.trim())
         }
     }
 
     fun login(email: String, password: String) {
+        if (_busy.value) return
         viewModelScope.launch {
-            val user = dao.findByEmail(email.trim().lowercase())
-            if (user == null || user.passwordHash != Crypto.hash(password, user.salt)) {
-                _error.value = "Correo o contraseña incorrectos"
-            } else {
-                _error.value = null
-                Session.login(user.id, user.name)
+            _busy.value = true
+            try {
+                val user = dao.findByEmail(email.trim().lowercase())
+                if (user == null || !Crypto.verify(password, user.salt, user.passwordHash)) {
+                    _error.value = "Correo o contraseña incorrectos"
+                } else {
+                    _error.value = null
+                    Session.login(user.id, user.name, user.role)
+                }
+            } finally {
+                _busy.value = false
             }
         }
     }

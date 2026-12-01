@@ -5,10 +5,16 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [UserEntity::class, DocumentEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [UserEntity::class, DocumentEntity::class, QuizEntity::class, QuestionEntity::class, GradeEntity::class],
+    version = 2,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun userDao(): UserDao
     abstract fun documentDao(): DocumentDao
+    abstract fun quizDao(): QuizDao
+    abstract fun gradeDao(): GradeDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -16,7 +22,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, AppDatabase::class.java, "esfocar.db"
-            ).build().also { instance = it }
+            ).fallbackToDestructiveMigration().build().also { instance = it }
         }
     }
 }

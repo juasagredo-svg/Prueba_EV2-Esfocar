@@ -69,7 +69,7 @@ fun ErrorBanner(message: String?) {
 }
 
 @Composable
-fun AuthLayout(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+fun AuthLayout(title: String, subtitle: String = "", content: @Composable ColumnScope.() -> Unit) {
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
     Column(
@@ -80,7 +80,7 @@ fun AuthLayout(title: String, subtitle: String, content: @Composable ColumnScope
         AnimatedVisibility(visible = show, enter = fadeIn() + slideInVertically { it / 6 }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium)
                 content()
             }
         }
