@@ -18,7 +18,7 @@ android {
 
         // URL base de la API. Por defecto emulador Android; cámbiala por la URL de Render
         // (p. ej. "https://esfocar-api.onrender.com/") o por la IP de tu PC en la red.
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://api-esfocar.onrender.com/\"")
     }
     buildTypes {
         release { isMinifyEnabled = false }
