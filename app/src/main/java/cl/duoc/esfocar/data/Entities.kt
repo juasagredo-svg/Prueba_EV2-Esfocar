@@ -25,15 +25,18 @@ data class DocumentEntity(
     val path: String,
     val mimeType: String,
     val sizeBytes: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    val synced: Boolean = false
 )
 
-@Entity(tableName = "quizzes", indices = [Index("createdBy")])
+@Entity(tableName = "quizzes", indices = [Index("createdBy"), Index("curso")])
 data class QuizEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val createdBy: Long,
     val createdAt: Long,
+    val curso: String = "", // "1A", "1B"
+    val categoriaId: Long = 0, // id de categoría (Geografía, Tecnología, etc.)
     val synced: Boolean = false
 )
 
@@ -47,7 +50,9 @@ data class QuestionEntity(
     val optionC: String,
     val optionD: String,
     val correctIndex: Int,
-    val feedback: String
+    val feedback: String,
+    val feedbackCorrecto: String? = null, // mensaje del profesor si acierta
+    val feedbackIncorrecto: String? = null // mensaje del profesor si falla
 )
 
 @Entity(tableName = "grades", indices = [Index("studentId"), Index("quizId")])

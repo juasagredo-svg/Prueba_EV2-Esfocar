@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import cl.duoc.esfocar.data.AppDatabase
 import cl.duoc.esfocar.data.DocumentEntity
 import cl.duoc.esfocar.data.Session
+import cl.duoc.esfocar.data.SyncService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +58,7 @@ class DocumentsViewModel(app: Application) : AndroidViewModel(app) {
                 dao.insert(doc)
                 Snack.show("Documento guardado")
                 onDone()
+                launch { SyncService.syncAll(getApplication<Application>()) }
             } catch (e: Exception) {
                 Snack.show("No se pudo guardar el archivo")
             } finally {
@@ -69,7 +71,12 @@ class DocumentsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { File(doc.path).delete() }
             dao.delete(doc)
-            Snack.show("Documento eliminado")
+            try {
+                cl.duoc.esfocar.data.remote.ApiClient.api.eliminarDocumento(doc.id)
+            } catch (e: Exception) {
+                // Silently handle offline/network errors when deleting remotely
+            }
+            Snack.show("Documento eliminado de la base de datos")
         }
     }
 }

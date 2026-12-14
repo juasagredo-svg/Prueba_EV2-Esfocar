@@ -164,14 +164,16 @@ fun AppNav() {
             popExitTransition = { fadeOut() }
         ) {
             composable(Routes.REGISTER) {
-                RegisterScreen(authVm) {
-                    nav.navigate(Routes.LOGIN) { popUpTo(Routes.REGISTER) { inclusive = true } }
-                }
+                RegisterScreen(
+                    vm = authVm,
+                    onBack = { nav.navigate(Routes.LOGIN) { popUpTo(Routes.REGISTER) { inclusive = true } } }
+                )
             }
             composable(Routes.LOGIN) {
-                LoginScreen(authVm) {
-                    nav.navigate(Routes.REGISTER) { popUpTo(Routes.LOGIN) { inclusive = true } }
-                }
+                LoginScreen(
+                    vm = authVm,
+                    onRegister = { nav.navigate(Routes.REGISTER) { popUpTo(Routes.LOGIN) { inclusive = true } } }
+                )
             }
             composable(Routes.UPLOAD) { UploadScreen(docsVm) { } }
             composable(Routes.QUIZZES) {

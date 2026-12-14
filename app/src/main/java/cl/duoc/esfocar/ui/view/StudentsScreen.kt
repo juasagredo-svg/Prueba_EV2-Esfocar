@@ -58,7 +58,7 @@ fun StudentsScreen(vm: StudentsViewModel) {
                 FormField(pass, { pass = it }, "Contraseña inicial", passErr, Icons.Default.Lock, password = true, imeAction = ImeAction.Done)
                 ErrorBanner(error)
                 Button(
-                    onClick = { vm.create(name, email, pass) { name = ""; email = ""; pass = "" } },
+                    onClick = { vm.create(name, email, pass, null) { name = ""; email = ""; pass = "" } },
                     enabled = valid && !busy,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Crear cuenta de alumno") }

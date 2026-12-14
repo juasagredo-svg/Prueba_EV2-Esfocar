@@ -40,6 +40,12 @@ interface DocumentDao {
 
     @Delete
     suspend fun delete(doc: DocumentEntity)
+
+    @Query("SELECT * FROM documents WHERE synced = 0")
+    suspend fun unsynced(): List<DocumentEntity>
+
+    @Query("UPDATE documents SET synced = 1 WHERE id = :id")
+    suspend fun markSynced(id: Long)
 }
 
 @Dao
@@ -74,6 +80,9 @@ interface QuizDao {
 interface GradeDao {
     @Insert
     suspend fun insert(grade: GradeEntity): Long
+
+    @Query("SELECT quizId FROM grades WHERE studentId = :studentId")
+    fun observeAttemptedQuizIds(studentId: Long): Flow<List<Long>>
 
     @Query(
         "SELECT g.id AS id, u.name AS studentName, q.title AS quizTitle, g.percent AS percent, " +

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.Create
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -38,12 +40,17 @@ import cl.duoc.esfocar.data.Session
 import cl.duoc.esfocar.domain.AccountRules
 import cl.duoc.esfocar.domain.QuizScorer
 import cl.duoc.esfocar.domain.Validators
+import cl.duoc.esfocar.data.remote.RespuestaEnviarDto
 
 @Composable
 fun QuizListScreen(vm: QuizViewModel, onPlay: (Long) -> Unit, onAddQuestion: (Long) -> Unit) {
     val quizzes by vm.quizzes.collectAsStateWithLifecycle()
+    val categorias by vm.categorias.collectAsStateWithLifecycle()
+    val attemptedQuizIds by vm.attemptedQuizIds.collectAsStateWithLifecycle()
     val role by Session.role.collectAsStateWithLifecycle()
     var title by rememberSaveable { mutableStateOf("") }
+    var curso by rememberSaveable { mutableStateOf("") }
+    var selectedCategoriaId by rememberSaveable { mutableStateOf(1L) }
     val titleErr = if (title.isNotEmpty()) Validators.title(title) else null
     val canCreate = AccountRules.canCreateQuiz(role)
 
@@ -56,10 +63,29 @@ fun QuizListScreen(vm: QuizViewModel, onPlay: (Long) -> Unit, onAddQuestion: (Lo
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("Trivias", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                 if (canCreate) {
-                    Text("Crea una trivia y agrégale preguntas de alternativas.", style = MaterialTheme.typography.bodyLarge)
-                    FormField(title, { title = it }, "Nombre de la trivia", titleErr, Icons.Default.Create, imeAction = ImeAction.Done)
+                    Text("Crea una trivia, asigna curso y categoría.", style = MaterialTheme.typography.bodyLarge)
+                    FormField(title, { title = it }, "Nombre de la trivia", titleErr, Icons.Default.Create)
+                    FormField(curso, { curso = it }, "Curso asignado (ej. 1A)", null, Icons.Default.Create, imeAction = ImeAction.Done)
+
+                    Text("Categoría:", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        val cats = if (categorias.isEmpty()) listOf(cl.duoc.esfocar.data.remote.CategoriaResp(1L, "General")) else categorias
+                        cats.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategoriaId == cat.id,
+                                onClick = { selectedCategoriaId = cat.id },
+                                label = { Text(cat.nombre) }
+                            )
+                        }
+                    }
+
                     Button(
-                        onClick = { vm.createQuiz(title) { title = "" } },
+                        onClick = {
+                            vm.createQuiz(title, curso, selectedCategoriaId) {
+                                title = ""
+                                curso = ""
+                            }
+                        },
                         enabled = Validators.title(title) == null,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Crear trivia") }
@@ -80,7 +106,12 @@ fun QuizListScreen(vm: QuizViewModel, onPlay: (Long) -> Unit, onAddQuestion: (Lo
                         if (canCreate) {
                             OutlinedButton(onClick = { onAddQuestion(q.id) }) { Text("Agregar pregunta") }
                         } else {
-                            Button(onClick = { onPlay(q.id) }, enabled = q.questionCount > 0) { Text("Resolver") }
+                            val attempted = q.id in attemptedQuizIds
+                            if (attempted) {
+                                Text("Completado (1/1 intento)", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                            } else {
+                                Button(onClick = { onPlay(q.id) }, enabled = q.questionCount > 0) { Text("Resolver (1 intento)") }
+                            }
                         }
                     }
                 }
@@ -90,55 +121,68 @@ fun QuizListScreen(vm: QuizViewModel, onPlay: (Long) -> Unit, onAddQuestion: (Lo
 }
 
 @Composable
-fun QuestionFormScreen(quizId: Long, vm: QuizViewModel, onBack: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    var a by rememberSaveable { mutableStateOf("") }
-    var b by rememberSaveable { mutableStateOf("") }
-    var c by rememberSaveable { mutableStateOf("") }
-    var d by rememberSaveable { mutableStateOf("") }
-    var feedback by rememberSaveable { mutableStateOf("") }
-    var correct by rememberSaveable { mutableIntStateOf(0) }
+fun QuizCategoriasScreen(vm: QuizViewModel, onCategoriaSeleccionada: (String, Long) -> Unit) {
+    val error by vm.error.collectAsStateWithLifecycle()
+    val err = error
+    val busy by vm.busy.collectAsStateWithLifecycle()
 
-    val fields = listOf(text to "La pregunta", a to "La alternativa A", b to "La alternativa B", c to "La alternativa C", d to "La alternativa D", feedback to "La retroalimentación")
-    val valid = fields.all { Validators.required(it.first, it.second) == null }
+    // Categorías por defecto si la API falla
+    val categoriasDefault = listOf(
+        "Geografía" to 1L,
+        "Tecnología" to 2L,
+        "Matemáticas" to 3L,
+        "Historia" to 4L,
+        "Ciencias" to 5L
+    )
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+    LaunchedEffect(Unit) {
+        vm.fetchCategorias()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Nueva pregunta", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-        FormField(text, { text = it }, "Pregunta", null, Icons.Default.Create)
-        listOf("A" to a, "B" to b, "C" to c, "D" to d).forEachIndexed { index, (label, value) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = correct == index, onClick = { correct = index })
-                Column(Modifier.weight(1f)) {
-                    FormField(
-                        value, {
-                            when (index) { 0 -> { a = it }; 1 -> { b = it }; 2 -> { c = it }; else -> { d = it } }
-                        },
-                        "Alternativa $label", null, Icons.Default.Create
-                    )
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Seleccionar categoría", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                Text("Elige el área de conocimiento de la trivia", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        items(categoriasDefault, key = { it.first }) { (nombre, id) ->
+            ElevatedCard(
+                onClick = { onCategoriaSeleccionada(nombre, id) },
+                modifier = Modifier.fillMaxWidth().animateContentSize(),
+                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text(nombre, style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(id.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        Text("Marca con el círculo cuál es la alternativa correcta.", style = MaterialTheme.typography.bodySmall)
-        FormField(feedback, { feedback = it }, "Retroalimentación", null, Icons.Default.Create, imeAction = ImeAction.Done)
-        Button(
-            onClick = {
-                vm.addQuestion(quizId, text, a, b, c, d, correct, feedback) {
-                    text = ""; a = ""; b = ""; c = ""; d = ""; feedback = ""; correct = 0
-                }
-            },
-            enabled = valid,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Guardar pregunta") }
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Volver a las trivias") }
+        if (err != null) {
+            item {
+                androidx.compose.material3.Text(
+                    text = err,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
 }
 
 @Composable
 fun QuizPlayScreen(quizId: Long, vm: QuizViewModel, onFinish: () -> Unit) {
     val questions by vm.questions.collectAsStateWithLifecycle()
+    val respuesta by vm.respuesta.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
     LaunchedEffect(quizId) { vm.load(quizId) }
 
     var index by rememberSaveable { mutableIntStateOf(0) }
@@ -197,19 +241,37 @@ fun QuizPlayScreen(quizId: Long, vm: QuizViewModel, onFinish: () -> Unit) {
 
         AnimatedVisibility(visible = answered) {
             val isRight = selected == q.correctIndex
+            val resp = respuesta
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     if (isRight) "¡Correcto!" else "Incorrecto",
                     style = MaterialTheme.typography.titleMedium,
                     color = if (isRight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
-                Text(q.feedback, style = MaterialTheme.typography.bodyMedium)
+                // Mostrar feedback del profesor (viene de la base de datos)
+                Text(
+                    resp?.feedback ?: q.feedback,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (resp != null && !resp.correcta) {
+                    Text(
+                        "Tu respuesta: ${options[selected]}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
 
         if (!answered) {
             Button(
                 onClick = {
+                    // Enviar respuesta al backend para obtener feedback del profesor
+                    vm.responder(
+                        preguntaId = q.id,
+                        alumnoId = Session.userId.value ?: -1,
+                        respuestaTexto = selected.toString()
+                    )
                     answered = true
                     if (selected == q.correctIndex) correctCount++
                 },
@@ -227,10 +289,89 @@ fun QuizPlayScreen(quizId: Long, vm: QuizViewModel, onFinish: () -> Unit) {
                         index++
                         selected = -1
                         answered = false
+                        vm.clearRespuesta()
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (last) "Finalizar" else "Siguiente") }
         }
+
+        val err = error
+        if (err != null) {
+            androidx.compose.material3.Text(
+                text = err,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
+
+@Composable
+fun QuestionFormScreen(quizId: Long, vm: QuizViewModel, onDone: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var a by rememberSaveable { mutableStateOf("") }
+    var b by rememberSaveable { mutableStateOf("") }
+    var c by rememberSaveable { mutableStateOf("") }
+    var d by rememberSaveable { mutableStateOf("") }
+    var correctIndex by rememberSaveable { mutableIntStateOf(0) }
+    var feedback by rememberSaveable { mutableStateOf("") }
+    var feedbackCorrecto by rememberSaveable { mutableStateOf("") }
+    var feedbackIncorrecto by rememberSaveable { mutableStateOf("") }
+
+    val valid = text.isNotBlank() && a.isNotBlank() && b.isNotBlank() && c.isNotBlank() && d.isNotBlank()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Agregar Pregunta", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                FormField(text, { text = it }, "Texto de la pregunta", null, Icons.Default.Create)
+                FormField(a, { a = it }, "Opción A", null, Icons.Default.Create)
+                FormField(b, { b = it }, "Opción B", null, Icons.Default.Create)
+                FormField(c, { c = it }, "Opción C", null, Icons.Default.Create)
+                FormField(d, { d = it }, "Opción D", null, Icons.Default.Create)
+
+                Text("Opción correcta:", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("A", "B", "C", "D").forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = correctIndex == index,
+                            onClick = { correctIndex = index },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                FormField(feedback, { feedback = it }, "Retroalimentación general", null, Icons.Default.Create)
+                FormField(feedbackCorrecto, { feedbackCorrecto = it }, "Feedback si acierta (opcional)", null, Icons.Default.Create)
+                FormField(feedbackIncorrecto, { feedbackIncorrecto = it }, "Feedback si falla (opcional)", null, Icons.Default.Create, imeAction = ImeAction.Done)
+
+                Button(
+                    onClick = {
+                        vm.addQuestion(
+                            quizId = quizId,
+                            text = text,
+                            a = a,
+                            b = b,
+                            c = c,
+                            d = d,
+                            correctIndex = correctIndex,
+                            feedback = feedback,
+                            feedbackCorrecto = feedbackCorrecto.ifBlank { null },
+                            feedbackIncorrecto = feedbackIncorrecto.ifBlank { null },
+                            onDone = onDone
+                        )
+                    },
+                    enabled = valid,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Guardar pregunta") }
+            }
+        }
+    }
+}
+
+

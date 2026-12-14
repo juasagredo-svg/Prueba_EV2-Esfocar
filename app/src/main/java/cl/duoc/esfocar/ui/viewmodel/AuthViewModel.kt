@@ -9,6 +9,8 @@ import cl.duoc.esfocar.data.SyncService
 import cl.duoc.esfocar.data.UserEntity
 import cl.duoc.esfocar.domain.AccountRules
 import cl.duoc.esfocar.domain.Crypto
+import cl.duoc.esfocar.data.remote.ApiClient
+import cl.duoc.esfocar.data.remote.UsuarioDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,10 +36,20 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun clearError() { _error.value = null }
-
     fun logout() = Session.logout()
 
-    fun register(name: String, email: String, password: String, role: String) {
+    /**
+     * Registro de alumno o profesor (autoregistro o por admin).
+     * Si createdBy no es nulo, significa que un admin está creando esta cuenta.
+     */
+    fun register(
+        name: String,
+        email: String,
+        password: String,
+        role: String,
+        cursoAsignado: String? = null,
+        createdBy: String? = null
+    ) {
         if (_busy.value) return
         val roleError = AccountRules.selfRegisterError(role)
         if (roleError != null) {
@@ -55,12 +67,31 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                 val salt = Crypto.newSalt()
                 val id = dao.insert(
                     UserEntity(
-                        name = name.trim(), email = mail,
-                        passwordHash = Crypto.hash(password, salt), salt = salt, role = role
+                        name = name.trim(),
+                        email = mail,
+                        passwordHash = Crypto.hash(password, salt),
+                        salt = salt,
+                        role = role,
+                        createdBy = if (createdBy == null) null else dao.findByEmail(createdBy)?.id,
+                        synced = false
                     )
                 )
                 _error.value = null
                 Session.login(id, name.trim(), role)
+                // Sincronizar con el backend (Render)
+                val creator = if (createdBy != null) dao.findByEmail(createdBy)?.email else null
+                val dto = UsuarioDto(
+                    nombre = name.trim(),
+                    email = mail,
+                    rol = role,
+                    cursoAsignado = cursoAsignado,
+                    createdBy = creator
+                )
+                try {
+                    ApiClient.api.crearUsuario(dto)
+                } catch (e: Exception) {
+                    // Si falla la red, se guarda local y se sincroniza después
+                }
                 launch { SyncService.syncAll(getApplication()) }
             } catch (e: Exception) {
                 _error.value = "No se pudo crear la cuenta"

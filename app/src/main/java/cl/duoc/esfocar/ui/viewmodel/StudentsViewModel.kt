@@ -10,6 +10,8 @@ import cl.duoc.esfocar.data.UserEntity
 import cl.duoc.esfocar.domain.AccountRules
 import cl.duoc.esfocar.domain.Crypto
 import cl.duoc.esfocar.domain.Roles
+import cl.duoc.esfocar.data.remote.ApiClient
+import cl.duoc.esfocar.data.remote.UsuarioDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +38,16 @@ class StudentsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearError() { _error.value = null }
 
-    fun create(name: String, email: String, password: String, onDone: () -> Unit) {
+    /**
+     * Crea una cuenta de alumno (solo profesor). El profesor puede asignar el curso (1A, 1B...).
+     */
+    fun create(
+        name: String,
+        email: String,
+        password: String,
+        cursoAsignado: String?,
+        onDone: () -> Unit
+    ) {
         val professorId = Session.userId.value ?: return
         if (!AccountRules.canCreateStudents(Session.role.value)) {
             _error.value = "Solo un profesor puede crear cuentas de alumno"
@@ -52,16 +63,35 @@ class StudentsViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val salt = Crypto.newSalt()
+                val profesor = dao.findById(professorId)
                 dao.insert(
                     UserEntity(
-                        name = name.trim(), email = mail,
-                        passwordHash = Crypto.hash(password, salt), salt = salt,
-                        role = Roles.ALUMNO, createdBy = professorId
+                        name = name.trim(),
+                        email = mail,
+                        passwordHash = Crypto.hash(password, salt),
+                        salt = salt,
+                        role = Roles.ALUMNO,
+                        createdBy = professorId,
+                        synced = false
                     )
                 )
                 _error.value = null
                 Snack.show("Cuenta de alumno creada")
                 onDone()
+                // Sincronizar con backend (Render)
+                val profesorEmail = profesor?.email
+                val dto = UsuarioDto(
+                    nombre = name.trim(),
+                    email = mail,
+                    rol = Roles.ALUMNO,
+                    cursoAsignado = cursoAsignado,
+                    createdBy = profesorEmail
+                )
+                try {
+                    ApiClient.api.crearUsuario(dto)
+                } catch (e: Exception) {
+                    // Se sincroniza después si falla la red
+                }
                 launch { SyncService.syncAll(getApplication()) }
             } catch (e: Exception) {
                 _error.value = "No se pudo crear la cuenta"
